@@ -15,6 +15,7 @@ const enum WireRecordType {
   GroupRosterRequest = 10,
   Policy = 11,
   GroupInvite = 12,
+  GroupRelay = 13,
 }
 
 const WIRE_TYPES: Record<RecordType, WireRecordType> = {
@@ -30,6 +31,7 @@ const WIRE_TYPES: Record<RecordType, WireRecordType> = {
   "group-roster": WireRecordType.GroupRoster,
   "group-join": WireRecordType.GroupJoin,
   "group-roster-request": WireRecordType.GroupRosterRequest,
+  "group-relay": WireRecordType.GroupRelay,
 };
 
 const WIRE_TYPE_NAMES: Record<number, RecordType> = {
@@ -45,6 +47,7 @@ const WIRE_TYPE_NAMES: Record<number, RecordType> = {
   [WireRecordType.GroupRoster]: "group-roster",
   [WireRecordType.GroupJoin]: "group-join",
   [WireRecordType.GroupRosterRequest]: "group-roster-request",
+  [WireRecordType.GroupRelay]: "group-relay",
 };
 
 export interface Envelope {

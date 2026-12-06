@@ -5,5 +5,8 @@
   "maxBatchBytes": 65536,
   "historyBatches": 10,
   "port": 49737,
-  "groupInvites": []
+  "groupInvites": [],
+  "groupRelay": true,
+  "groupRelayPortBase": 49738,
+  "groupRelayPortRange": 100
 }

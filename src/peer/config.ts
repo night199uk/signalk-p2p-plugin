@@ -18,6 +18,12 @@ export interface PeerConfig {
   port?: number;
   /** Group invite tokens; each group is joined and relayed. */
   groupInvites: string[];
+  /** Relay private groups blind via the shared group-relay topic. */
+  groupRelay: boolean;
+  /** First UDP port for blind group relay topics. */
+  groupRelayPortBase?: number;
+  /** Number of UDP ports reserved for blind group relay topics. */
+  groupRelayPortRange?: number;
   /** Signed network-policy file to publish periodically. */
   policyFile?: string;
 }
@@ -31,6 +37,9 @@ export interface PeerConfigOverrides {
   historyBatches?: number;
   port?: number;
   groupInvites?: string[];
+  groupRelay?: boolean;
+  groupRelayPortBase?: number;
+  groupRelayPortRange?: number;
   policyFile?: string;
 }
 
@@ -41,6 +50,7 @@ export const DEFAULT_PEER_CONFIG: PeerConfig = {
   maxBatchBytes: 64 * 1024,
   historyBatches: 10,
   groupInvites: [],
+  groupRelay: false,
 };
 
 export function loadPeerConfig(
@@ -58,6 +68,9 @@ export function loadPeerConfig(
   assign(fromOverrides, "historyBatches", overrides.historyBatches);
   assign(fromOverrides, "port", overrides.port);
   assign(fromOverrides, "groupInvites", overrides.groupInvites);
+  assign(fromOverrides, "groupRelay", overrides.groupRelay);
+  assign(fromOverrides, "groupRelayPortBase", overrides.groupRelayPortBase);
+  assign(fromOverrides, "groupRelayPortRange", overrides.groupRelayPortRange);
   assign(fromOverrides, "policyFile", overrides.policyFile);
 
   const config: PeerConfig = {
@@ -119,6 +132,18 @@ function validate(config: PeerConfig): void {
     config.groupInvites.some((invite) => typeof invite !== "string")
   ) {
     throw new Error("peer config: groupInvites must be an array of strings");
+  }
+  if (typeof config.groupRelay !== "boolean") {
+    throw new Error("peer config: groupRelay must be a boolean");
+  }
+  for (const [name, value] of [
+    ["groupRelayPortBase", config.groupRelayPortBase],
+    ["groupRelayPortRange", config.groupRelayPortRange],
+  ] as const) {
+    if (value === undefined) continue;
+    if (!Number.isInteger(value) || value < 0 || value > 65535) {
+      throw new Error(`peer config: ${name} must be between 0 and 65535`);
+    }
   }
   if (
     config.policyFile !== undefined &&

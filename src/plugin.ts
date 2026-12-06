@@ -51,6 +51,7 @@ import { decodeStatic, encodeStatic } from "./data/static.js";
 import { decodeValues, encodeValues } from "./data/values.js";
 import { createGroupControl } from "./groups/control.js";
 import { GroupManager } from "./groups/manager.js";
+import { GroupRelayClient } from "./groups/relay-client.js";
 import { loadOrCreateIdentity, type Identity } from "./identity.js";
 import { decodeCapability, encodeCapability } from "./live/capability.js";
 import { LiveClient } from "./live/client.js";
@@ -182,6 +183,7 @@ export default function createPlugin(app: ServerAPI): Plugin {
   let registry: ClaimRegistry | undefined;
   let directory: PeerDirectory | undefined;
   let groups: GroupManager | undefined;
+  let groupRelay: GroupRelayClient | undefined;
   let selfId = "";
   let startedAt = 0;
   let running = false;
@@ -1193,12 +1195,31 @@ export default function createPlugin(app: ServerAPI): Plugin {
           debug: (message) => app.debug(message),
         },
         onData: (groupId, message) => handleGroupMessage(groupId, message),
+        onInviteLookup: (code) => groupRelay?.rememberInviteCode(code),
       });
       await groups.load();
       try {
         await groups.start();
       } catch (cause) {
         app.setPluginError(`P2P groups failed: ${String(cause)}`);
+      }
+      if (config.groupRelay.enabled && identity) {
+        groupRelay = new GroupRelayClient({
+          identity,
+          selfId,
+          groups: () => groups?.relayTopics() ?? [],
+          log: {
+            info: (message) => app.debug(message),
+            error: (message) => app.error(message),
+            debug: (message) => app.debug(message),
+          },
+        });
+        try {
+          await groupRelay.start();
+        } catch (cause) {
+          app.debug(`P2P group relay registration failed: ${String(cause)}`);
+          groupRelay = undefined;
+        }
       }
 
       running = true;
@@ -1253,6 +1274,8 @@ export default function createPlugin(app: ServerAPI): Plugin {
       publisher = undefined;
       await registry?.flush();
       registry = undefined;
+      await groupRelay?.stop();
+      groupRelay = undefined;
       await groups?.stop();
       groups = undefined;
       directory = undefined;

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.12.0 — 2026-12-06
+
+- Add a **shared blind group relay**. 0.12.0 clients register their group
+  control, data and active invite topics with a well-known relay topic. A relay
+  joins those topics without becoming a member and without a group epoch key,
+  then forwards the opaque signed/encrypted batches. Group data stays encrypted;
+  v1 control is still signed plaintext during this release.
+- Add short-invite lookup through the relay: when a 0.12.0 client redeems a
+  short code, it registers the invite lookup topic so the relay can connect it
+  to an online invite server.
+- Add advanced `groupRelay` configuration (enabled by default). The standalone
+  peer gains `--group-relay`, `--group-relay-port`, `--group-relay-ports` and
+  matching config fields. The relay reserves a UDP port range for firewall rules.
+- 0.11.2 and 0.12.0 remain interoperable in v1 groups: the relay is transparent
+  to 0.11.2 clients, and 0.12.0 defaults to the v1 group format. Encrypted v2
+  control is reserved for a later release.
+
 ## 0.11.2 — 2026-12-06
 
 - Group relays now forward **control** messages as well as encrypted group data,

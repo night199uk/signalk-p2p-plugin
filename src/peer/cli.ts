@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { GroupManager } from "../groups/manager.js";
+import { GroupRelay } from "../groups/relay.js";
 import { defaultOperatorKeys } from "../policy/operator.js";
 import { decodePolicy, verifyPolicy } from "../policy/policy.js";
 import { loadOrCreateIdentity } from "../identity.js";
@@ -25,6 +26,9 @@ Options:
       --history <n>          recent batches replayed to new peers (default: 10)
       --port <n>             DHT UDP port (useful for firewall rules)
       --group-invite <token> join and relay a private group (repeatable)
+      --group-relay          relay private groups blind via the group-relay topic
+      --group-relay-port <n> first UDP port for group relay topics
+      --group-relay-ports <n> number of group relay UDP ports (default 100)
       --policy <file>        publish a signed network policy (repeat every 5 min)
   -v, --version              show the version
   -h, --help                 show this help
@@ -46,6 +50,9 @@ async function main(): Promise<void> {
       history: { type: "string" },
       port: { type: "string" },
       "group-invite": { type: "string", multiple: true },
+      "group-relay": { type: "boolean" },
+      "group-relay-port": { type: "string" },
+      "group-relay-ports": { type: "string" },
       policy: { type: "string" },
       version: { type: "boolean", short: "v" },
       help: { type: "boolean", short: "h" },
@@ -73,6 +80,9 @@ async function main(): Promise<void> {
     groupInvites: Array.isArray(values["group-invite"])
       ? (values["group-invite"] as string[])
       : undefined,
+    groupRelay: values["group-relay"] === true ? true : undefined,
+    groupRelayPortBase: asNumber(values["group-relay-port"]),
+    groupRelayPortRange: asNumber(values["group-relay-ports"]),
   });
 
   const identity = await loadOrCreateIdentity(config.dataDir);
@@ -112,18 +122,40 @@ async function main(): Promise<void> {
       `(batch ${config.batchIntervalMs} ms, history ${config.historyBatches})`,
   );
 
+  const peerSelfId = `urn:mrn:signalk:p2p:peer:${identity.fingerprint}`;
+  const peerLog = {
+    info: (message: string) => console.log(`[signalk-p2p] ${message}`),
+    error: (message: string) => console.error(`[signalk-p2p] ${message}`),
+  };
   const groups = new GroupManager({
     dataDir: config.dataDir,
     identity,
-    selfId: `urn:mrn:signalk:p2p:peer:${identity.fingerprint}`,
+    selfId: peerSelfId,
     onData: () => {},
-    log: {
-      info: (message) => console.log(`[signalk-p2p] ${message}`),
-      error: (message) => console.error(`[signalk-p2p] ${message}`),
-    },
+    log: peerLog,
   });
   await groups.load();
   await groups.start();
+
+  let groupRelay: GroupRelay | undefined;
+  if (config.groupRelay) {
+    groupRelay = new GroupRelay({
+      identity,
+      selfId: peerSelfId,
+      portBase: config.groupRelayPortBase,
+      portRange: config.groupRelayPortRange,
+      log: {
+        ...peerLog,
+        debug:
+          process.env.DEBUG !== undefined
+            ? (message) => console.log(`[signalk-p2p] ${message}`)
+            : undefined,
+      },
+    });
+    await groupRelay.start();
+    console.log("[signalk-p2p] relaying private groups blind");
+  }
+
   for (const token of config.groupInvites) {
     try {
       const group = await groups.join(token);
@@ -146,6 +178,7 @@ async function main(): Promise<void> {
         `(${hub.peerCount} peers, ${hub.forwardedBatches} batches)`,
     );
     if (policyTimer) clearInterval(policyTimer);
+    await groupRelay?.stop();
     await groups.stop();
     await hub.stop();
     process.exit(0);

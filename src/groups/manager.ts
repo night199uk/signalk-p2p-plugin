@@ -48,6 +48,7 @@ import {
   looksLikeInviteCode,
   normalizeInviteCode,
 } from "./invite-code.js";
+import type { GroupRelayGroup } from "./relay-registration.js";
 
 export interface GroupManagerOptions {
   dataDir: string;
@@ -59,6 +60,8 @@ export interface GroupManagerOptions {
   selfMmsi?: string;
   log?: LiveLogger;
   onData: (groupId: string, message: LiveMessage) => void;
+  /** Called before a short invite code is looked up. */
+  onInviteLookup?: (code: string) => void;
   now?: () => number;
   /** Do not start transports; useful for tests. */
   autoStart?: boolean;
@@ -113,6 +116,7 @@ export class GroupManager {
   private readonly selfMmsi: string | undefined;
   private readonly log: LiveLogger | undefined;
   private readonly onData: (groupId: string, message: LiveMessage) => void;
+  private readonly onInviteLookup: ((code: string) => void) | undefined;
   private readonly now: () => number;
   private readonly autoStart: boolean;
   private readonly path: string;
@@ -125,6 +129,7 @@ export class GroupManager {
     this.selfMmsi = options.selfMmsi?.trim() || undefined;
     this.log = options.log;
     this.onData = options.onData;
+    this.onInviteLookup = options.onInviteLookup;
     this.now = options.now ?? (() => Math.floor(Date.now() / 1000));
     this.autoStart = options.autoStart ?? true;
     this.path = join(options.dataDir, "groups.json");
@@ -232,6 +237,35 @@ export class GroupManager {
       if (state.usedInvites?.includes(request.inviteNonce)) return false;
       return true;
     });
+  }
+
+  /**
+   * The group topics a blind relay should join for this instance.
+   *
+   * Includes pending groups (their control path is what carries approval) and
+   * currently active short-invite lookup topics. The relay never gets group
+   * keys; it only forwards the opaque signed/encrypted batches.
+   */
+  relayTopics(): GroupRelayGroup[] {
+    const now = this.now();
+    const invites = new Map<string, string[]>();
+    for (const entry of this.invites.values()) {
+      if (entry.expiresAt <= now) continue;
+      const topics = invites.get(entry.groupId) ?? [];
+      topics.push(groupInviteTopic(entry.code).toString("hex"));
+      invites.set(entry.groupId, topics);
+    }
+    const groups: GroupRelayGroup[] = [];
+    for (const state of this.groups.values()) {
+      if (state.removed) continue;
+      groups.push({
+        groupId: state.roster.groupId,
+        controlTopic: state.rosterTopic,
+        dataTopic: state.dataTopic,
+        inviteTopics: invites.get(state.roster.groupId) ?? [],
+      });
+    }
+    return groups;
   }
 
   proposalsFor(groupId?: string): ProposalInfo[] {
@@ -364,7 +398,9 @@ export class GroupManager {
   async join(token: string, mmsi?: string, name?: string): Promise<GroupInfo> {
     let inviteToken = token.trim();
     if (looksLikeInviteCode(inviteToken)) {
-      inviteToken = await this.fetchInvite(normalizeInviteCode(inviteToken));
+      const code = normalizeInviteCode(inviteToken);
+      this.onInviteLookup?.(code);
+      inviteToken = await this.fetchInvite(code);
     }
     const invite = JSON.parse(
       Buffer.from(inviteToken, "base64url").toString("utf8"),

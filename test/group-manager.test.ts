@@ -104,6 +104,19 @@ describe("GroupManager", () => {
     expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/);
   });
 
+  it("exposes group and active invite topics for the shared relay", async () => {
+    const owner = await manager(ownerSelfId);
+    const group = await owner.manager.createGroup("Relay Topics");
+    await owner.manager.createInviteCode(group.id, "member", 60);
+    const topics = owner.manager.relayTopics();
+    expect(topics).toHaveLength(1);
+    expect(topics[0].groupId).toBe(group.id);
+    expect(topics[0].controlTopic).toMatch(/^[0-9a-f]{64}$/);
+    expect(topics[0].dataTopic).toMatch(/^[0-9a-f]{64}$/);
+    expect(topics[0].inviteTopics).toHaveLength(1);
+    expect(topics[0].inviteTopics[0]).toMatch(/^[0-9a-f]{64}$/);
+  });
+
   it("defaults invite expiry to 24 hours", async () => {
     const owner = await manager(ownerSelfId);
     const group = await owner.manager.createGroup("Invite Expiry");

@@ -187,9 +187,15 @@ export interface PolicyConfig {
   operatorKeys: string[];
 }
 
+export interface GroupRelayConfig {
+  /** Register group topics with the shared blind relay service. */
+  enabled: boolean;
+}
+
 export interface Config {
   identity: { keyFile: string };
   policy: PolicyConfig;
+  groupRelay: GroupRelayConfig;
   sharding: ShardingConfig;
   /** Optional always-on peers used to bootstrap or bridge CGNAT. */
   bootstrapPeers: string[];
@@ -216,6 +222,7 @@ export function defaultConfig(): Config {
   return {
     identity: { keyFile: "auto" },
     policy: { operatorKeys: [DEFAULT_OPERATOR_PUBLIC_KEY] },
+    groupRelay: { enabled: true },
     sharding: {
       maxVesselsPerShard: 500,
       maxVesselsPerInstance: 1000,
@@ -282,6 +289,7 @@ export function resolveConfig(partial?: Partial<Config>): Config {
   return {
     identity: { ...defaults.identity, ...partial.identity },
     policy: { ...defaults.policy, ...partial.policy },
+    groupRelay: { ...defaults.groupRelay, ...partial.groupRelay },
     sharding: { ...defaults.sharding, ...partial.sharding },
     bootstrapPeers: partial.bootstrapPeers ?? defaults.bootstrapPeers,
     election: { ...defaults.election, ...partial.election },

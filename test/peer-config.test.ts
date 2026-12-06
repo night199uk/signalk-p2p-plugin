@@ -8,6 +8,7 @@ describe("peer config", () => {
     expect(config.topic).toBe(DEFAULT_PEER_CONFIG.topic);
     expect(config.batchIntervalMs).toBe(2000);
     expect(config.historyBatches).toBe(10);
+    expect(config.groupRelay).toBe(false);
   });
 
   it("applies CLI-style overrides", () => {
@@ -31,6 +32,11 @@ describe("peer config", () => {
     expect(() => loadPeerConfig({ batchIntervalMs: -1 })).toThrow(
       /batchIntervalMs/,
     );
+  });
+
+  it("enables the blind group relay from a CLI or config override", () => {
+    const config = loadPeerConfig({ groupRelay: true });
+    expect(config.groupRelay).toBe(true);
   });
 
   it("accepts group invite tokens", () => {

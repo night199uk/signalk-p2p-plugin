@@ -24,6 +24,7 @@ describe("config", () => {
     expect(config.ais.mode).toBe("subscribe");
     expect(config.ais.public).toBe(false);
     expect(config.ais.sources).toBe("all");
+    expect(config.groupRelay.enabled).toBe(true);
   });
 
   it("merges a partial data-set override without dropping its sibling", () => {

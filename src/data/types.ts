@@ -118,4 +118,5 @@ export type RecordType =
   | "group-invite"
   | "group-roster"
   | "group-join"
-  | "group-roster-request";
+  | "group-roster-request"
+  | "group-relay";
