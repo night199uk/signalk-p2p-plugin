@@ -20,7 +20,14 @@ afterEach(async () => {
   }
 });
 
-async function manager(selfId: string): Promise<{
+async function manager(
+  selfId: string,
+  options: {
+    selfName?: string;
+    selfMmsi?: string;
+    now?: () => number;
+  } = {},
+): Promise<{
   manager: GroupManager;
   identity: ReturnType<typeof generateIdentity>;
 }> {
@@ -31,9 +38,11 @@ async function manager(selfId: string): Promise<{
     dataDir: directory,
     identity,
     selfId,
+    selfName: options.selfName,
+    selfMmsi: options.selfMmsi,
     onData: () => {},
     autoStart: false,
-    now: () => 1000,
+    now: options.now ?? (() => 1000),
   });
   await instance.load();
   return { manager: instance, identity };
@@ -44,6 +53,7 @@ function joinRequest(
   identity: ReturnType<typeof generateIdentity>,
   mmsi: string,
   selfId = joinerSelfId,
+  name?: string,
 ) {
   const invite = JSON.parse(
     Buffer.from(token, "base64url").toString("utf8"),
@@ -53,6 +63,7 @@ function joinRequest(
     ed25519Key: identity.publicKeyRaw.toString("hex"),
     boxPublicKey: identity.boxPublicKey.toString("hex"),
     mmsi,
+    ...(name ? { name } : {}),
     role: "member",
     addedAt: 1000,
   };
@@ -101,6 +112,65 @@ describe("GroupManager", () => {
       Buffer.from(token, "base64url").toString("utf8"),
     ) as { expiresAt: number };
     expect(invite.expiresAt - 1000).toBe(24 * 3600);
+  });
+
+  it("includes the vessel name and MMSI in the self member", async () => {
+    const joiner = await manager(joinerSelfId, {
+      selfName: "Dahlarna",
+      selfMmsi: "123456789",
+    });
+    const group = await joiner.manager.createGroup("Named Group");
+    expect(
+      joiner.manager.exportRoster(group.id).roster.members[0],
+    ).toMatchObject({
+      selfId: joinerSelfId,
+      name: "Dahlarna",
+      mmsi: "123456789",
+    });
+  });
+
+  it("keeps the name and MMSI on a join request and hides expired requests", async () => {
+    let now = 1000;
+    const owner = await manager(ownerSelfId, { now: () => now });
+    const group = await owner.manager.createGroup("Request Details");
+    const token = owner.manager.createInvite(group.id, "member", 60);
+    const { request } = joinRequest(
+      token,
+      generateIdentity(),
+      "123456789",
+      joinerSelfId,
+      "Dahlarna",
+    );
+
+    await owner.manager.receiveJoinRequest(request);
+    expect(owner.manager.requests()[0].request.member).toMatchObject({
+      name: "Dahlarna",
+      mmsi: "123456789",
+    });
+
+    now = 2000;
+    expect(owner.manager.requests()).toHaveLength(0);
+  });
+
+  it("updates a repeated request for the same member with name and MMSI", async () => {
+    const owner = await manager(ownerSelfId);
+    const group = await owner.manager.createGroup("Updated Request");
+    const token = owner.manager.createInvite(group.id);
+    const identity = generateIdentity();
+
+    await owner.manager.receiveJoinRequest(
+      joinRequest(token, identity, "123456789").request,
+    );
+    await owner.manager.receiveJoinRequest(
+      joinRequest(token, identity, "123456789", joinerSelfId, "Dahlarna")
+        .request,
+    );
+
+    expect(owner.manager.requests()).toHaveLength(1);
+    expect(owner.manager.requests()[0].request.member).toMatchObject({
+      name: "Dahlarna",
+      mmsi: "123456789",
+    });
   });
 
   it("creates a group, admits a member, and rekeys on removal", async () => {

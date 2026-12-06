@@ -21,6 +21,9 @@ describe("admin webapp", () => {
     expect(html).toContain("Join all-vessels public network");
     expect(html).toContain("setGroupRate(");
     expect(html).toContain("setGroupRateCap(");
+    expect(html).toContain("member.name");
+    expect(html).toContain("Self ID");
+    expect(html).toContain("received ");
     expect(html).toContain("<summary>Advanced</summary>");
   });
 

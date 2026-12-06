@@ -285,6 +285,7 @@
         status = status || {};
         root.appendChild(identityRow("Fingerprint", identity.fingerprint));
         root.appendChild(identityRow("Public key", identity.publicKey));
+        root.appendChild(identityRow("Self ID", status.selfId));
         root.appendChild(
           identityRow("Attestor", identity.isAttestor ? "yes" : "no"),
         );
@@ -841,19 +842,24 @@
           return;
         }
         requests.forEach(function (entry) {
+          var member = entry.request.member;
           var row = document.createElement("div");
           row.className = "row";
-          row.appendChild(text("code", entry.request.member.selfId));
-          row.appendChild(
-            text(
-              "span",
-              (entry.request.member.mmsi || "no MMSI") +
-                " · " +
-                entry.groupId.slice(0, 12) +
-                " · nonce " +
-                entry.request.inviteNonce.slice(0, 8),
-            ),
+          row.appendChild(text("code", member.name || member.selfId));
+          var details = [];
+          if (member.name) details.push(member.selfId);
+          details.push(member.mmsi ? "MMSI " + member.mmsi : "no MMSI");
+          details.push("role " + member.role);
+          details.push("group " + entry.groupId.slice(0, 12));
+          details.push(
+            "received " + new Date(entry.receivedAt * 1000).toLocaleString(),
           );
+          details.push(
+            "expires " +
+              new Date(entry.request.invite.expiresAt * 1000).toLocaleString(),
+          );
+          details.push("nonce " + entry.request.inviteNonce.slice(0, 8));
+          row.appendChild(text("span", details.join(" · ")));
           row.appendChild(
             button(
               "Approve",

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.1 — 2026-12-06
+
+- Include the vessel name and MMSI in group join requests automatically, so an
+  administrator can identify the requesting instance instead of seeing only its
+  Signal K UUID. The join-request list now shows the name, MMSI, selfId, role,
+  received time, invite expiry and nonce.
+- Re-send a pending join request every 15 seconds until it is approved, and
+  replace an earlier request from the same member when a newer one arrives.
+  Expired and already-used requests are hidden. Existing pending requests are
+  re-signed with the current name/MMSI on startup.
+- Show the instance selfId in the webapp's Advanced details and status so a
+  request can be matched to the requesting instance.
+
 ## 0.11.0 — 2026-11-13
 
 - Add **Electrical** (`electrical.*`) as a sharing data set, with its own

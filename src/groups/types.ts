@@ -10,6 +10,7 @@ export interface GroupMember {
   /** Hex-encoded X25519 box key. */
   boxPublicKey: string;
   mmsi?: string;
+  name?: string;
   role: GroupRole;
   addedAt: number;
 }
@@ -84,6 +85,8 @@ export interface GroupState {
   pendingApproval?: boolean;
   /** Unix seconds after which the invite can no longer be approved. */
   pendingUntil?: number;
+  /** Retained so a pending join request can be re-sent until approved. */
+  pendingRequest?: JoinRequest;
 }
 
 export interface GroupInvite {

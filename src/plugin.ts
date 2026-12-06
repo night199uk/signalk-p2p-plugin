@@ -227,6 +227,7 @@ export default function createPlugin(app: ServerAPI): Plugin {
     return {
       started: running,
       version: PLUGIN_VERSION,
+      selfId,
       policy: {
         version: policy.version,
         issuedAt: policy.issuedAt,
@@ -281,6 +282,15 @@ export default function createPlugin(app: ServerAPI): Plugin {
       return (node as { value: unknown }).value;
     }
     return node;
+  }
+
+  function readSelfText(path: string): string | undefined {
+    const value = readSelfValue(path);
+    if (typeof value === "string") return value.trim() || undefined;
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return String(value);
+    }
+    return undefined;
   }
 
   function loadInitialState(): void {
@@ -1139,7 +1149,13 @@ export default function createPlugin(app: ServerAPI): Plugin {
         app.debug(`P2P could not save advanced config: ${String(saveError)}`);
       }
       selfId = app.selfId;
-      selfMmsi = selfMmsiFromId(selfId);
+      const mmsiText = readSelfText("mmsi");
+      const parsedMmsi =
+        mmsiText && /^\d+$/.test(mmsiText) ? Number(mmsiText) : undefined;
+      selfMmsi = selfMmsiFromId(selfId) ?? parsedMmsi;
+      const selfName = readSelfText("name");
+      const selfMmsiText =
+        mmsiText ?? (selfMmsi !== undefined ? String(selfMmsi) : undefined);
 
       try {
         identity = await loadOrCreateIdentity(dataDir);
@@ -1169,6 +1185,8 @@ export default function createPlugin(app: ServerAPI): Plugin {
         dataDir: app.getDataDirPath(),
         identity,
         selfId,
+        selfName,
+        selfMmsi: selfMmsiText,
         log: {
           info: (message) => app.debug(message),
           error: (message) => app.error(message),

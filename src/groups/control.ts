@@ -21,7 +21,11 @@ export interface GroupControl {
     role?: unknown;
     expiresInSeconds?: unknown;
   }): Promise<GroupResult>;
-  joinGroup(input: { token?: unknown; mmsi?: unknown }): Promise<GroupResult>;
+  joinGroup(input: {
+    token?: unknown;
+    mmsi?: unknown;
+    name?: unknown;
+  }): Promise<GroupResult>;
   groupRequests(): PendingRequest[];
   approveMember(input: {
     groupId?: unknown;
@@ -142,7 +146,11 @@ export function createGroupControl(
         const token = stringField(input.token, "token");
         return {
           ok: true,
-          group: await requireManager().join(token, optionalString(input.mmsi)),
+          group: await requireManager().join(
+            token,
+            optionalString(input.mmsi),
+            optionalString(input.name),
+          ),
         };
       } catch (error) {
         return failure(error);

@@ -8,6 +8,7 @@ import type { AisMode, ConsentMode, DataSetId } from "./config.js";
 export interface P2PStatus {
   started: boolean;
   version: string;
+  selfId?: string;
   policy?: {
     version: number;
     issuedAt: number;

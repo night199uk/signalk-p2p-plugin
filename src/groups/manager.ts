@@ -53,6 +53,10 @@ export interface GroupManagerOptions {
   dataDir: string;
   identity: Identity;
   selfId: string;
+  /** Local vessel name, included in group join requests. */
+  selfName?: string;
+  /** Local MMSI, included in group join requests. */
+  selfMmsi?: string;
   log?: LiveLogger;
   onData: (groupId: string, message: LiveMessage) => void;
   now?: () => number;
@@ -64,6 +68,7 @@ interface Runtime {
   control?: LiveClient;
   data?: LiveClient;
   requestTimer?: ReturnType<typeof setInterval>;
+  joinTimer?: ReturnType<typeof setInterval>;
 }
 
 interface PersistedInvite {
@@ -104,6 +109,8 @@ export class GroupManager {
   private readonly invites = new Map<string, ActiveInvite>();
   private readonly identity: Identity;
   private readonly selfId: string;
+  private readonly selfName: string | undefined;
+  private readonly selfMmsi: string | undefined;
   private readonly log: LiveLogger | undefined;
   private readonly onData: (groupId: string, message: LiveMessage) => void;
   private readonly now: () => number;
@@ -114,6 +121,8 @@ export class GroupManager {
   constructor(options: GroupManagerOptions) {
     this.identity = options.identity;
     this.selfId = options.selfId;
+    this.selfName = options.selfName?.trim() || undefined;
+    this.selfMmsi = options.selfMmsi?.trim() || undefined;
     this.log = options.log;
     this.onData = options.onData;
     this.now = options.now ?? (() => Math.floor(Date.now() / 1000));
@@ -133,7 +142,12 @@ export class GroupManager {
         }
       }
       if (Array.isArray(parsed.requests)) {
-        this.pending.push(...parsed.requests);
+        const now = this.now();
+        this.pending.push(
+          ...parsed.requests.filter(
+            (entry) => entry?.request?.invite?.expiresAt > now,
+          ),
+        );
       }
       if (Array.isArray(parsed.proposals)) {
         for (const proposal of parsed.proposals) {
@@ -168,9 +182,29 @@ export class GroupManager {
   }
 
   async start(): Promise<void> {
+    let refreshed = false;
     for (const state of [...this.groups.values()]) {
+      if (state.pendingApproval && state.pendingRequest) {
+        const previous = state.pendingRequest;
+        state.pendingRequest = signJoinRequest(
+          {
+            groupId: previous.groupId,
+            invite: previous.invite,
+            inviteNonce: previous.inviteNonce,
+            member: {
+              ...this.selfMember(state.role),
+              ...(previous.member.mmsi ? { mmsi: previous.member.mmsi } : {}),
+              ...(previous.member.name ? { name: previous.member.name } : {}),
+            },
+            requestedAt: this.now(),
+          },
+          this.identity,
+        );
+        refreshed = true;
+      }
       await this.startGroup(state);
     }
+    if (refreshed) await this.save();
     for (const entry of [...this.invites.values()]) {
       await this.startInvite(entry);
     }
@@ -190,7 +224,14 @@ export class GroupManager {
   }
 
   requests(): PendingRequest[] {
-    return [...this.pending];
+    const now = this.now();
+    return this.pending.filter(({ groupId, request }) => {
+      if (request.invite.expiresAt <= now) return false;
+      const state = this.groups.get(groupId);
+      if (!state || state.removed) return false;
+      if (state.usedInvites?.includes(request.inviteNonce)) return false;
+      return true;
+    });
   }
 
   proposalsFor(groupId?: string): ProposalInfo[] {
@@ -320,7 +361,7 @@ export class GroupManager {
     return formatInviteCode(code);
   }
 
-  async join(token: string, mmsi?: string): Promise<GroupInfo> {
+  async join(token: string, mmsi?: string, name?: string): Promise<GroupInfo> {
     let inviteToken = token.trim();
     if (looksLikeInviteCode(inviteToken)) {
       inviteToken = await this.fetchInvite(normalizeInviteCode(inviteToken));
@@ -364,13 +405,11 @@ export class GroupManager {
     state.removed = false;
     state.pendingApproval = true;
     state.pendingUntil = invite.expiresAt;
-    this.groups.set(invite.groupId, state);
-    await this.save();
-    if (this.autoStart) await this.startGroup(state);
 
     const member: GroupMember = {
       ...this.selfMember(invite.role),
       ...(mmsi ? { mmsi } : {}),
+      ...(name?.trim() ? { name: name.trim() } : {}),
     };
     const request = signJoinRequest(
       {
@@ -382,11 +421,10 @@ export class GroupManager {
       },
       this.identity,
     );
-    this.runtimes
-      .get(invite.groupId)
-      ?.control?.enqueue(
-        encodeEnvelope("group-join", Buffer.from(JSON.stringify(request))),
-      );
+    state.pendingRequest = request;
+    this.groups.set(invite.groupId, state);
+    await this.save();
+    if (this.autoStart) await this.startGroup(state);
     return this.info(state);
   }
 
@@ -601,23 +639,37 @@ export class GroupManager {
   async receiveJoinRequest(request: JoinRequest): Promise<void> {
     const state = this.groups.get(request.groupId);
     if (!state || !this.isAdmin(state)) return;
+    if (request.invite.expiresAt <= this.now()) return;
     if (!verifyJoinRequest(request) || !verifyInvite(request.invite)) {
       return;
     }
-    if (
-      !this.pending.some(
-        (entry) =>
-          entry.groupId === request.groupId &&
-          entry.request.inviteNonce === request.inviteNonce,
-      )
-    ) {
-      this.pending.push({
-        groupId: request.groupId,
-        request,
-        receivedAt: this.now(),
-      });
-      await this.save();
+    const index = this.pending.findIndex(
+      (entry) =>
+        entry.groupId === request.groupId &&
+        entry.request.inviteNonce === request.inviteNonce,
+    );
+    if (index >= 0) {
+      const existing = this.pending[index];
+      if (
+        existing.request.member.selfId === request.member.selfId &&
+        existing.request.member.ed25519Key === request.member.ed25519Key
+      ) {
+        this.pending[index] = {
+          groupId: request.groupId,
+          request,
+          receivedAt: this.now(),
+        };
+        await this.save();
+      }
+      return;
     }
+
+    this.pending.push({
+      groupId: request.groupId,
+      request,
+      receivedAt: this.now(),
+    });
+    await this.save();
   }
 
   /** Apply a signed roster or proposal received from the roster topic. */
@@ -706,6 +758,7 @@ export class GroupManager {
         return;
       }
       state.removed = true;
+      state.pendingRequest = undefined;
       state.roster = roster;
       state.approvals = approvals;
       await this.stopGroup(roster.groupId);
@@ -735,6 +788,12 @@ export class GroupManager {
     state.removed = false;
     state.pendingApproval = false;
     state.pendingUntil = undefined;
+    state.pendingRequest = undefined;
+    const runtime = this.runtimes.get(roster.groupId);
+    if (runtime?.joinTimer) {
+      clearInterval(runtime.joinTimer);
+      runtime.joinTimer = undefined;
+    }
     state.publishRateHz = Math.min(
       state.publishRateHz ?? groupRateCap(roster),
       groupRateCap(roster),
@@ -788,14 +847,30 @@ export class GroupManager {
     );
     const data = this.createDataClient(state);
     await data.start();
-    this.requestRoster(state);
     const requestTimer = setInterval(() => this.requestRoster(state), 60_000);
     requestTimer.unref?.();
+    const joinTimer = setInterval(() => this.sendPendingJoin(state), 15_000);
+    joinTimer.unref?.();
     this.runtimes.set(state.roster.groupId, {
       control,
       data,
       requestTimer,
+      joinTimer,
     });
+    this.requestRoster(state);
+    this.sendPendingJoin(state);
+  }
+
+  private sendPendingJoin(state: GroupState): void {
+    if (!state.pendingApproval || !state.pendingRequest) return;
+    this.runtimes
+      .get(state.roster.groupId)
+      ?.control?.enqueue(
+        encodeEnvelope(
+          "group-join",
+          Buffer.from(JSON.stringify(state.pendingRequest)),
+        ),
+      );
   }
 
   private requestRoster(state: GroupState): void {
@@ -1165,6 +1240,9 @@ export class GroupManager {
     if (runtime.requestTimer) {
       clearInterval(runtime.requestTimer);
     }
+    if (runtime.joinTimer) {
+      clearInterval(runtime.joinTimer);
+    }
     await runtime.data?.stop();
     await runtime.control?.stop();
     this.runtimes.delete(groupId);
@@ -1229,6 +1307,8 @@ export class GroupManager {
       selfId: this.selfId,
       ed25519Key: this.identity.publicKeyRaw.toString("hex"),
       boxPublicKey: this.identity.boxPublicKey.toString("hex"),
+      ...(this.selfMmsi ? { mmsi: this.selfMmsi } : {}),
+      ...(this.selfName ? { name: this.selfName } : {}),
       role,
       addedAt: this.now(),
     };
