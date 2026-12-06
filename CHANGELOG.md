@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.2 — 2026-12-06
+
+- Group relays now forward **control** messages as well as encrypted group data,
+  so join requests, rosters and approvals can pass through a relay instead of
+  requiring a direct connection between the member and an admin.
+- Show group control/data peer counts and relay status in the webapp. If control
+  peers remain at zero, the group has no direct path; use a reachable member or
+  a group relay.
+- Clarify in the UI that private groups use their own topics and do not require
+  the all-vessels public network.
+
 ## 0.11.1 — 2026-12-06
 
 - Include the vessel name and MMSI in group join requests automatically, so an

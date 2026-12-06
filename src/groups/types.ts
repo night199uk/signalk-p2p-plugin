@@ -133,6 +133,12 @@ export interface GroupInfo {
   pendingProposals: number;
   rateCapHz: number;
   publishRateHz: number;
+  /** This instance forwards group control and data for other members. */
+  relay?: boolean;
+  /** Connected peers on the group control topic. */
+  controlPeers?: number;
+  /** Connected peers on the group data topic. */
+  dataPeers?: number;
 }
 
 export function groupRateCap(roster: GroupRoster): number {

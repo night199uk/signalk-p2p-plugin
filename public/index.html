@@ -755,7 +755,14 @@
                 membership +
                 (group.pendingProposals
                   ? " · " + group.pendingProposals + " proposal(s)"
-                  : ""),
+                  : "") +
+                " · control " +
+                (group.controlPeers ?? 0) +
+                " peer(s)" +
+                " · data " +
+                (group.dataPeers ?? 0) +
+                " peer(s)" +
+                (group.relay ? " · relay" : ""),
             ),
           );
           if (group.role === "owner" || group.role === "admin") {
@@ -830,6 +837,12 @@
             root.appendChild(rateRow);
           }
         });
+        root.appendChild(
+          text(
+            "p",
+            "Private groups use their own topics and do not require the all-vessels public network. If control peers stay at 0, there is no direct path; use a reachable member or run a group relay with the standalone peer and a group invite.",
+          ),
+        );
       }
 
       function renderRequests(requests) {

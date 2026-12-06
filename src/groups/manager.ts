@@ -682,7 +682,9 @@ export class GroupManager {
   async setRelay(groupId: string, enabled: boolean): Promise<void> {
     const state = this.requireGroup(groupId);
     state.relay = enabled;
-    this.runtimes.get(groupId)?.data?.setAggregator(enabled);
+    const runtime = this.runtimes.get(groupId);
+    runtime?.control?.setAggregator(enabled);
+    runtime?.data?.setAggregator(enabled);
     await this.save();
   }
 
@@ -831,6 +833,7 @@ export class GroupManager {
       batchIntervalMs: 1000,
       log: this.log,
     });
+    control.setAggregator(state.relay ?? false);
     control.onMessage((message) => {
       void this.handleControl(state, message).catch((error) =>
         this.log?.error(`groups: control failed: ${String(error)}`),
@@ -1335,6 +1338,7 @@ export class GroupManager {
   }
 
   private info(state: GroupState): GroupInfo {
+    const runtime = this.runtimes.get(state.roster.groupId);
     return {
       id: state.roster.groupId,
       name: state.roster.name,
@@ -1347,6 +1351,9 @@ export class GroupManager {
       pendingProposals: this.proposals.get(state.roster.groupId)?.size ?? 0,
       rateCapHz: groupRateCap(state.roster),
       publishRateHz: groupPublishRate(state),
+      relay: Boolean(state.relay),
+      controlPeers: runtime?.control?.peerCount ?? 0,
+      dataPeers: runtime?.data?.peerCount ?? 0,
     };
   }
 
